@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>配車管理システム</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.6 -apple-system,"Segoe UI","Meiryo",sans-serif;color:#1f2933;background:#eef1f5}
+#login{max-width:360px;margin:12vh auto 0;background:#fff;border:1px solid #dde2e8;border-radius:14px;padding:28px 26px;box-shadow:0 4px 18px rgba(0,0,0,.06)}
+#login h1{font-size:19px;margin:0 0 4px}
+#login .sub{font-size:12px;color:#6b7785;margin:0 0 18px}
+label{display:block;font-size:13px;color:#4a5562;margin:12px 0 4px}
+input{width:100%;font-size:16px;padding:10px 12px;border:1px solid #c9d0d8;border-radius:8px}
+input:focus{outline:2px solid #1565c0;border-color:#1565c0}
+button{font:inherit;cursor:pointer}
+.pri{width:100%;margin-top:20px;padding:11px;border:0;border-radius:8px;background:#1565c0;color:#fff;font-weight:600}
+.pri:disabled{opacity:.6;cursor:wait}
+#msg{min-height:1.4em;margin:12px 0 0;font-size:13px;color:#c62828}
+#bar{display:none;height:30px;align-items:center;gap:10px;padding:0 10px;background:#16324f;color:#fff;font-size:12px}
+#bar .sp{flex:1}
+#bar button{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:5px;padding:2px 9px;font-size:12px}
+#bar .ro{background:#f9a825;color:#1f2933;border-radius:4px;padding:0 6px;font-weight:600}
+#app{display:none;border:0;width:100%;height:calc(100% - 30px)}
+#loading{display:none;text-align:center;margin-top:18vh;color:#4a5562}
+#pwdlg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);align-items:center;justify-content:center}
+#pwdlg .in{background:#fff;border-radius:12px;padding:22px;width:min(340px,92vw)}
+#pwdlg h2{font-size:16px;margin:0 0 6px}
+#pwmsg{min-height:1.2em;font-size:13px;color:#c62828;margin:10px 0 0}
+.row{display:flex;gap:8px;margin-top:16px}.row button{flex:1;padding:9px;border-radius:8px;border:1px solid #c9d0d8;background:#fff}
+.row .pri{margin:0}
+</style>
+</head>
+<body>
+<form id="login" autocomplete="on" hidden>
+  <h1>配車管理システム</h1>
+  <p class="sub">有限会社アラジンファクトリー 社内専用</p>
+  <label for="uid">ログインID</label>
+  <input id="uid" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+  <label for="upw">パスワード</label>
+  <input id="upw" name="password" type="password" autocomplete="current-password" required>
+  <button class="pri" id="go" type="submit">ログイン</button>
+  <p id="msg"></p>
+</form>
+<div id="loading">読み込み中…</div>
+<div id="bar"><span id="who"></span><span class="sp"></span><button id="bpw" type="button">🔑 パスワード変更</button><button id="bout" type="button">ログアウト</button></div>
+<iframe id="app" title="配車管理システム"></iframe>
+<div id="pwdlg"><form class="in" id="pwf">
+  <h2>パスワード変更</h2>
+  <label for="p0">今のパスワード</label><input id="p0" type="password" autocomplete="current-password" required>
+  <label for="p1">新しいパスワード（8文字以上）</label><input id="p1" type="password" autocomplete="new-password" minlength="8" required>
+  <label for="p2">新しいパスワード（確認）</label><input id="p2" type="password" autocomplete="new-password" minlength="8" required>
+  <p id="pwmsg"></p>
+  <div class="row"><button type="button" id="pwc">やめる</button><button class="pri" type="submit">変更する</button></div>
+</form></div>
+<script>
+const APP='haisha', TITLE='配車管理システム';
+const AUTH_URL='https://script.google.com/macros/s/AKfycbzzLihJLD50oVnvL1qTyDubApMOTz1Sp6Q9Jdt-P-DbF6_AEfEq8nyg0IYYKD1zszW9bg/exec';
+const AK='aladdin_auth';
+const $=id=>document.getElementById(id);
+const ROLE_JA={admin:'管理者',edit:'編集',view:'閲覧のみ',none:'なし'};
+
+function getAuth(){try{const a=JSON.parse(localStorage.getItem(AK)||'null');if(a&&a.token&&a.exp>Date.now())return a;}catch(e){}return null;}
+function setAuth(d){localStorage.setItem(AK,JSON.stringify({token:d.token,exp:d.exp,id:d.id,name:d.name,haisha:d.haisha,soba:d.soba}));}
+function show(which){$('login').hidden=which!=='login';$('loading').style.display=which==='loading'?'block':'none';
+  $('bar').style.display=which==='app'?'flex':'none';$('app').style.display=which==='app'?'block':'none';}
+function showLogin(m){show('login');$('msg').textContent=m||'';$('go').disabled=false;setTimeout(()=>($('uid').value?$('upw'):$('uid')).focus(),0);}
+
+function jsonp(params){return new Promise((res,rej)=>{
+  const cb='__a'+Date.now()+Math.floor(Math.random()*1e5);const s=document.createElement('script');
+  const end=()=>{clearTimeout(to);try{delete window[cb];}catch(e){}s.remove();};
+  window[cb]=d=>{end();res(d);};s.onerror=()=>{end();rej(new Error('net'));};
+  const q=new URLSearchParams(Object.assign({},params,{callback:cb}));
+  s.src=AUTH_URL+'?'+q.toString();document.body.appendChild(s);
+  const to=setTimeout(()=>{end();rej(new Error('timeout'));},60000);});}
+async function post(obj){const r=await fetch(AUTH_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(obj)});return r.json();}
+
+async function openApp(a){
+  show('loading');
+  let d;
+  try{d=await jsonp({action:'app',name:APP,token:a.token});}
+  catch(e){showLogin('通信できませんでした。電波の良い所でもう一度お試しください。');return;}
+  if(!d||!d.ok){
+    if(d&&d.code==='auth'){localStorage.removeItem(AK);showLogin('もう一度ログインしてください。');}
+    else showLogin((d&&d.error)||'読み込みに失敗しました。');
+    return;
+  }
+  if(d.user){a=Object.assign(a,d.user);localStorage.setItem(AK,JSON.stringify(a));}
+  const role=a[APP];
+  $('who').innerHTML='';
+  $('who').append('👤 '+(a.name||a.id)+'　');
+  if(role==='view'){const b=document.createElement('span');b.className='ro';b.textContent='閲覧のみ（保存されません）';$('who').append(b);}
+  $('app').srcdoc=d.html;
+  show('app');
+}
+
+$('login').addEventListener('submit',async ev=>{
+  ev.preventDefault();$('go').disabled=true;$('msg').textContent='';
+  let d;
+  try{d=await post({action:'login',id:$('uid').value,pw:$('upw').value});}
+  catch(e){showLogin('通信できませんでした。もう一度お試しください。');return;}
+  if(!d||!d.ok){showLogin((d&&d.error)||'ログインできませんでした。');$('upw').value='';return;}
+  $('upw').value='';setAuth(d);openApp(getAuth());
+});
+$('bout').onclick=()=>{if(!confirm('ログアウトしますか？\n（この端末に残っているデータも消去します）'))return;localStorage.clear();try{sessionStorage.clear();}catch(e){}location.reload();};
+$('bpw').onclick=()=>{$('pwf').reset();$('pwmsg').textContent='';$('pwdlg').style.display='flex';$('p0').focus();};
+$('pwc').onclick=()=>{$('pwdlg').style.display='none';};
+$('pwf').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  if($('p1').value!==$('p2').value){$('pwmsg').textContent='確認用のパスワードが一致しません。';return;}
+  const a=getAuth();if(!a){location.reload();return;}
+  let d;try{d=await post({action:'changePw',token:a.token,oldPw:$('p0').value,newPw:$('p1').value});}
+  catch(e){$('pwmsg').textContent='通信できませんでした。';return;}
+  if(!d||!d.ok){$('pwmsg').textContent=(d&&d.error)||'変更できませんでした。';return;}
+  setAuth(d);$('pwdlg').style.display='none';alert('パスワードを変更しました。\nほかの端末では、もう一度ログインが必要です。');
+});
+
+const a0=getAuth();
+if(a0)openApp(a0);else showLogin('');
+</script>
+</body>
+</html>
